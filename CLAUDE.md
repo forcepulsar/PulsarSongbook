@@ -296,13 +296,14 @@ no `deploy.sh` (deleted).
   in `routes`.
 - `worker/index.js` — runs only for `/assets/*` (`run_worker_first`) and turns
   the SPA's HTML answer for a missing build file into a `404`, so the service
-  worker never precaches HTML at a JS URL. Do not widen `run_worker_first`:
-  Safari before 16.4 sends no `Sec-Fetch-Mode`, so deep links must keep the
-  plain fallback. Test it locally with `npx wrangler dev --local` after a build.
+  worker never precaches HTML at a JS URL. Keep `run_worker_first` to
+  `/assets/*`: every path it covers is a billable Worker call with extra
+  latency, and nothing else needs one. Test locally with
+  `npx wrangler dev --local` after a build.
 - `public/_headers` — CORS and cache control. **Never give `/assets/*` a long
-  `max-age` or `immutable`:** SPA fallback returns `index.html` with `200` for
-  any unmatched path including `.js`, so a request for a deleted code-split chunk
-  would cache HTML at a JS URL for a year.
+  `max-age` or `immutable`:** the Worker 404s missing chunks now, but if that
+  guard ever went (or an old version answers mid-deploy), HTML at a JS URL
+  would be cached for a year.
 - `.npmrc` — `legacy-peer-deps=true`; CI's `npm clean-install` fails without it.
 
 **Build variables (dashboard, not in the repo):** the six `VITE_FIREBASE_*` vars

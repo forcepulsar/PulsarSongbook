@@ -489,7 +489,7 @@ grep not_found_handling wrangler.jsonc
 3. **Check for a stale chunk request**
    - A request for a deleted code-split chunk returns `404` (see [Routing](#routing))
    - Expected after a deploy with a tab left open; a reload fixes it
-   - Blank page with a MIME-type error within a minute of a deploy: the edge is
+   - Blank page with a `404` on a chunk within a minute of a deploy: the edge is
      still propagating. Wait a minute and re-check before rolling back
 
 ## Testing Checklist
