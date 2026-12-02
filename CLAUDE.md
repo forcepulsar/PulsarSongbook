@@ -294,6 +294,11 @@ no `deploy.sh` (deleted).
   `not_found_handling: "single-page-application"` for BrowserRouter deep links.
   Also `workers_dev: false` / `preview_urls: false`, and the custom domain pinned
   in `routes`.
+- `worker/index.js` — runs only for `/assets/*` (`run_worker_first`) and turns
+  the SPA's HTML answer for a missing build file into a `404`, so the service
+  worker never precaches HTML at a JS URL. Do not widen `run_worker_first`:
+  Safari before 16.4 sends no `Sec-Fetch-Mode`, so deep links must keep the
+  plain fallback. Test it locally with `npx wrangler dev --local` after a build.
 - `public/_headers` — CORS and cache control. **Never give `/assets/*` a long
   `max-age` or `immutable`:** SPA fallback returns `index.html` with `200` for
   any unmatched path including `.js`, so a request for a deleted code-split chunk

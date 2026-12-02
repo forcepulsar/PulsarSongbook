@@ -76,10 +76,25 @@ for unmatched paths, which is required for `BrowserRouter` deep links
 (`/song/:id`, `/setlist/:id/edit`). Real files take precedence, so the iOS 12
 app at `/legacy/` is unaffected.
 
-**Do not add a long `max-age`/`immutable` rule for `/assets/*` in `_headers`.**
-SPA fallback returns HTML for *any* unmatched path including `.js`, so after a
-deploy an open tab requesting a deleted code-split chunk would cache HTML at a
-JS URL — for a year, if `immutable` were set. See the note in `public/_headers`.
+**Missing `/assets/*` files return `404`, not the SPA page.** `run_worker_first:
+["/assets/*"]` sends those requests through `worker/index.js`, which turns an
+HTML answer for an `/assets/` path into a `404` with `no-store`. Without it, an
+open tab asking for a deleted chunk, or the service worker precaching while a
+deploy is still propagating (seen on 2026-12-02: the edge served the new
+`index.html` about a minute before its chunks), gets HTML at a JS URL. The
+service worker would keep that until its next update. With a `404` its install
+fails and retries. Every other path skips the Worker, so deep links keep the
+fallback, including from Safari before 16.4, which sends no `Sec-Fetch-Mode`.
+
+**Still, do not add a long `max-age`/`immutable` rule for `/assets/*` in
+`_headers`.** See the note in `public/_headers`.
+
+Check it after a deploy:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://songbook.julianvirguez.com/assets/nope.js   # want 404
+curl -s -o /dev/null -w "%{http_code}\n" https://songbook.julianvirguez.com/song/x            # want 200
+```
 
 ### Zone settings
 
@@ -204,7 +219,7 @@ dist/
     ├── app.js              (Vanilla JavaScript, ~20KB)
     └── styles.css          (Plain CSS, ~7KB)
 
-Note: Both apps share the same IndexedDB database for songs
+Note: both apps read the same Firestore library
 ```
 
 ### Deploying the Legacy Version
@@ -221,23 +236,13 @@ legacy app — real files take precedence over the SPA fallback.
 
 ### Shared Data Between Main and Legacy Apps
 
-**Important:** Both the main app and legacy version share the same IndexedDB database (`PulsarSongbook`). This means:
+Both apps read the same **Firestore** library; neither keeps its own copy.
 
-- ✅ **No data duplication** - Both apps read from the same source
-- ✅ **Automatic sync** - Changes in main app immediately available to legacy app
-- ✅ **No manual export needed** - Songs added/edited in main app appear in legacy version
-- ✅ **Works offline** - IndexedDB persists data locally
-
-**How it works:**
-1. Use the main app to add/edit/import songs
-2. Songs are stored in IndexedDB
-3. Open legacy version (`/legacy/`) to view the same songs
-4. No export or data copying required
-
-**First-time setup:**
-- Open the main app first to initialize the database
-- Import your songs using the main app's import feature
-- Then access legacy version - it will read from the same database
+- The main app uses the Firebase SDK, with its offline cache.
+- The legacy app (`public/legacy/firestore-rest.js`) uses Firestore's REST API:
+  keyless, `GET`-only, online-only.
+- A song saved in the main app appears in the legacy app on its next load.
+- Nothing to import or export first.
 
 ### Testing the Legacy Version
 
@@ -294,11 +299,9 @@ legacy app — real files take precedence over the SPA fallback.
 **Issue: Legacy version shows "No songs found in database"**
 
 **Solution:**
-1. Open the main app first to initialize IndexedDB
-2. Import songs using the main app's import feature
-3. Verify IndexedDB is enabled in browser settings
-4. Check browser console for errors
-5. Try clearing browser data and re-importing songs
+1. Check the device is online: the legacy app has no local cache
+2. Open `/legacy/selftest` on the device: it shows each step of the Firestore read
+3. Check `firestore.rules` still allows public reads of `songs`
 
 **Issue: iOS 12 not redirecting to legacy**
 
@@ -484,11 +487,10 @@ grep not_found_handling wrangler.jsonc
    - `wrangler dev` logs `Parsed N valid header rules` if the file is valid
 
 3. **Check for a stale chunk request**
-   - A request for a deleted code-split chunk returns `index.html` with `200`
-     (SPA fallback), which shows up as a JS syntax error in the console
-   - Expected after a deploy with a tab left open; a reload fixes it. This is
-     why `/assets/*` must never be given a long `max-age`/`immutable` —
-     see [Routing](#routing)
+   - A request for a deleted code-split chunk returns `404` (see [Routing](#routing))
+   - Expected after a deploy with a tab left open; a reload fixes it
+   - Blank page with a MIME-type error within a minute of a deploy: the edge is
+     still propagating. Wait a minute and re-check before rolling back
 
 ## Testing Checklist
 
@@ -528,7 +530,7 @@ After deployment, verify these features:
 - [ ] App installs successfully
 - [ ] App opens from home screen/desktop
 - [ ] App works offline (disconnect internet)
-- [ ] Data persists offline (IndexedDB)
+- [ ] Songs already viewed still open offline (Firestore cache)
 
 ### Mobile Testing
 - [ ] Test on mobile browser
@@ -560,7 +562,7 @@ After deployment, verify these features:
 | First visit, online | Loads + caches everything |
 | First visit, offline | ❌ Won't load (no cache yet) |
 | Return visit, offline | ✅ Loads from cache |
-| Edit songs offline | ✅ Saves to IndexedDB, syncs when back online |
+| Edit songs offline | ❌ Blocked: saving asks you to go online |
 
 ### Service worker not showing?
 
@@ -590,7 +592,8 @@ dist/
 │   └── icon.svg
 └── legacy/                   (iOS 12 support)
     ├── index.html            (ES5-compatible shell)
-    ├── app.js                (Vanilla JavaScript - reads from IndexedDB)
+    ├── app.js                (Vanilla JavaScript, ES5)
+    ├── firestore-rest.js     (Reads songs from the Firestore REST API)
     └── styles.css            (Plain CSS)
 ```
 
@@ -688,8 +691,10 @@ for the same online.
   this in CI; `.env.local` only covers local builds
 - HTTPS is required for PWA functionality
 - Service worker caches everything - users get updates within 24 hours
-- IndexedDB stores all data locally - no backend needed
+- Songs and set lists live in Firestore; only display settings are stored on the device (`localStorage`)
+- `firestore.rules` and `firestore.indexes.json` are **not** deployed by CI:
+  `npx firebase-tools deploy --only firestore --project pulsar-songbook-3a929`
 
 ---
 
-**Last Updated:** 2026-09-15
+**Last Updated:** 2026-12-02
