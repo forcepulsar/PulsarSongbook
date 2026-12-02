@@ -22,7 +22,7 @@ A Progressive Web App (PWA) for managing and displaying song lyrics with chord a
 ### PWA Features
 - **Offline Support**: Works without internet connection
 - **Installable**: Add to home screen on mobile/desktop
-- **IndexedDB Storage**: Local data persistence
+- **Offline library**: Firestore's offline cache keeps every song you've loaded
 - **Service Worker**: Fast loading and caching
 
 ## Browser Compatibility
@@ -39,7 +39,7 @@ A Progressive Web App (PWA) for managing and displaying song lyrics with chord a
 - ES2022 JavaScript
 - Optional chaining (`?.`)
 - React 19
-- Modern Web APIs (Service Workers, IndexedDB)
+- Modern Web APIs (Service Workers, `localStorage`)
 
 ### Legacy Version (iOS 12 Support)
 
@@ -64,15 +64,15 @@ For older devices, a legacy version is available at `/legacy/`:
 
 **Auto-Redirect:** iOS 12 devices automatically redirect to the legacy version.
 
-**Data Sharing:** Both main and legacy apps share the same IndexedDB database (`PulsarSongbook`), so songs added/edited in the main app automatically appear in the legacy version. No manual export or data sync required.
+**Data Sharing:** Both apps read the same Firestore library, so a song saved in the main app shows up in the legacy version on its next load. The legacy app reads over Firestore's REST API and needs a connection.
 
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Vite
-- **Database:** Dexie (IndexedDB wrapper)
+- **Database:** Firebase Firestore (offline cache via the SDK); device settings in `localStorage`
+- **Auth:** Firebase Auth (Google sign-in)
 - **ChordPro Parser:** chordsheetjs
 - **Editor:** CodeMirror 6
-- **WYSIWYG:** Quill
 - **PWA:** vite-plugin-pwa (Workbox)
 - **Styling:** Tailwind CSS
 - **Routing:** React Router v7
@@ -87,14 +87,16 @@ For older devices, a legacy version is available at `/legacy/`:
 ### Installation
 
 ```bash
-# Install dependencies
+# Install dependencies (--legacy-peer-deps is set in .npmrc)
 npm install
+
+# Firebase config: copy the six VITE_FIREBASE_* values into .env.local
 ```
 
 ### Development Server
 
 ```bash
-# Start dev server (http://localhost:5173)
+# Start dev server (http://localhost:5175)
 npm run dev
 ```
 
@@ -114,10 +116,9 @@ npm run preview
 # Start dev server
 npm run dev
 
-# 1. First open http://localhost:5173/ (main app)
-# 2. Import your songs using the import feature
-# 3. Then visit http://localhost:5173/legacy/
-# The legacy version reads from the same IndexedDB database
+# Visit http://localhost:5175/legacy/
+# It reads songs straight from Firestore; nothing to import first.
+# On-device diagnostics: /legacy/selftest
 ```
 
 ## Project Structure
@@ -126,21 +127,28 @@ npm run dev
 pulsar-songbook/
 ├── src/
 │   ├── components/         # React components
-│   ├── db/                 # IndexedDB schema and helpers
+│   ├── contexts/           # Auth and theme providers
 │   ├── hooks/              # Custom React hooks
 │   ├── lib/                # Utilities and libraries
-│   │   └── chordpro/       # ChordPro parsing and rendering
-│   ├── pages/              # Page components
+│   │   ├── chordpro/       # ChordPro parsing and rendering
+│   │   └── settings.ts     # Device settings (localStorage)
+│   ├── services/
+│   │   └── firestore.ts    # All song and set list reads/writes
 │   ├── types/              # TypeScript types
 │   ├── App.tsx             # Main app component
-│   └── main.tsx            # App entry point (includes iOS 12 detection)
+│   └── main.tsx            # App entry point
+├── index.html              # Includes the inline ES5 iOS 12 redirect
 ├── public/
 │   ├── icons/              # PWA icons
 │   └── legacy/             # Legacy version for iOS 12
 │       ├── index.html      # HTML shell
-│       ├── app.js          # Vanilla JavaScript (ES5, reads from IndexedDB)
+│       ├── app.js          # Vanilla JavaScript (ES5)
+│       ├── firestore-rest.js # Reads songs from the Firestore REST API
 │       └── styles.css      # Plain CSS
 ├── dist/                   # Production build output
+├── worker/index.js         # 404s missing /assets/* files (Cloudflare)
+├── wrangler.jsonc          # Cloudflare Workers config
+├── firestore.rules         # Firestore security rules (deployed by hand)
 ├── vite.config.ts          # Vite configuration
 ├── tsconfig.json           # TypeScript configuration
 ├── DEPLOYMENT.md           # Deployment instructions
@@ -242,7 +250,7 @@ rows that must be converted to bracketed notation to transpose.
 
 ## Data Format
 
-Songs are stored in IndexedDB and can be exported in Salesforce format:
+Songs are stored in Firestore. Settings → Export downloads them in Salesforce format:
 
 ```json
 {
@@ -274,18 +282,20 @@ The legacy version is a standalone vanilla JavaScript app for iOS 12 compatibili
 
 **Files:**
 - `index.html` - HTML shell (no modern features)
-- `app.js` - Vanilla JavaScript with ES5 syntax (uses IndexedDB)
+- `app.js` - Vanilla JavaScript with ES5 syntax
+- `firestore-rest.js` - Keyless, `GET`-only Firestore REST client
 - `styles.css` - Plain CSS (no preprocessors)
 
 **Development:**
 1. Edit files in `public/legacy/`
 2. No build step required (vanilla JS)
-3. Test at `http://localhost:5173/legacy/`
+3. Test at `http://localhost:5175/legacy/`
+4. Run `npx vitest run tests/legacy`: it catches modern syntax and APIs that would break Safari 12
 
 **Data Source:**
-- Reads from the same IndexedDB database as main app (`PulsarSongbook`)
-- No manual export/import needed
-- Changes in main app immediately available to legacy version
+- Reads songs from Firestore over the REST API, same library as the main app
+- Online-only: no local cache, no service worker
+- See `LEGACY_VERSION.md` for details
 
 ## License
 
@@ -297,4 +307,4 @@ For deployment or technical issues, see [DEPLOYMENT.md](./DEPLOYMENT.md) trouble
 
 ---
 
-**Last Updated:** 2026-01-19
+**Last Updated:** 2026-12-02

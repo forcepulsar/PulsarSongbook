@@ -9,11 +9,11 @@
 #   - gzip/DEFLATE: Cloudflare compresses (Brotli/gzip) automatically.
 #
 # NOTE ON CACHING: do NOT add a long max-age/immutable rule for /assets/*.
-# not_found_handling returns index.html with 200 for ANY unmatched path,
-# including .js paths. After a deploy, an open tab that lazy-loads a now-
-# deleted chunk (SongEdit, SetListEdit, DataExport are all code-split) gets
-# HTML at that URL -- and `immutable` would pin that HTML in the browser for
-# a year, bricking the route until the user clears site data. (Apache used to
+# A missing /assets/* file now gets a 404 from worker/index.js, but that guard
+# lives in a separate file and could be removed, and during a deploy the old
+# version (or an edge still propagating) can answer. If any of those ever
+# served HTML at a .js URL, `immutable` would pin it in the browser for a
+# year, bricking the route until the user clears site data. (Apache used to
 # avoid this only because ExpiresByType keyed off the response MIME type.)
 # The Workers default (max-age=0, must-revalidate + strong ETag) is correct
 # here: workbox already precaches every /assets/* file into Cache Storage,

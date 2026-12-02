@@ -6,6 +6,8 @@
   // separate Worker instead of updating the live one.
   "name": "pulsarsongbook",
   "compatibility_date": "2026-09-14",
+  // Only turns a missing /assets/* file into a 404; see worker/index.js.
+  "main": "worker/index.js",
   // Retire the workers.dev URL now that the custom domain is live. It was a
   // second public origin with its own service-worker scope and IndexedDB, and
   // Firebase auth is not authorised there. Songs are world-readable via
@@ -29,6 +31,9 @@
     // BrowserRouter (src/App.tsx) owns /song/:id, /setlist/:id/edit, etc.
     // Unknown paths must return index.html with 200 or every deep-link
     // refresh 404s. Real files still win, so /legacy/ keeps working.
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    // Everything else is served without invoking the Worker.
+    "run_worker_first": ["/assets/*"]
   }
 }
