@@ -13,7 +13,6 @@ vi.mock('firebase/firestore', () => ({
   deleteDoc: vi.fn(),
   query: vi.fn((...args) => args),
   orderBy: vi.fn(),
-  where: vi.fn(),
   Timestamp: { now: () => 'NOW' },
 }));
 
@@ -41,20 +40,6 @@ describe('firestore set lists', () => {
     const list = await getSetListWithSongs('l1');
     expect(list?.songs.map((s) => s.title)).toEqual(['Bravo', 'Alpha']);
     expect(fs.getDocs).not.toHaveBeenCalled();
-  });
-
-  it('falls back to the old setListSongs collection for a list without songIds', async () => {
-    vi.mocked(fs.getDoc).mockImplementation(async (ref) => {
-      const path = ref as unknown as string;
-      return snap(path.split('/')[1], path === 'setLists/old' ? { name: 'Old' } : { title: path }) as never;
-    });
-    vi.mocked(fs.getDocs).mockResolvedValue({
-      docs: [{ data: () => ({ songId: 'x' }) }, { data: () => ({ songId: 'y' }) }],
-    } as never);
-
-    const list = await getSetListWithSongs('old');
-    expect(list?.songIds).toEqual(['x', 'y']);
-    expect(list?.songs).toHaveLength(2);
   });
 
   it('stores an emptied optional field as null and drops undefined', async () => {

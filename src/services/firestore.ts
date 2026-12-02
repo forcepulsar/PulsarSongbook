@@ -8,7 +8,6 @@ import {
   deleteDoc,
   query,
   orderBy,
-  where,
   Timestamp
 } from 'firebase/firestore';
 import type { DocumentData } from 'firebase/firestore';
@@ -17,7 +16,6 @@ import type { Song, SetList, SetListWithSongs } from '../types/song';
 
 const SONGS_COLLECTION = 'songs';
 const SETLISTS_COLLECTION = 'setLists';
-const SETLIST_SONGS_COLLECTION = 'setListSongs';
 
 const SONG_NULLABLE_FIELDS = ['priority', 'artist', 'language', 'difficulty', 'myLevel', 'chordProStatus', 'learningResource', 'editingNotes'];
 const SETLIST_NULLABLE_FIELDS = ['description'];
@@ -119,22 +117,7 @@ export async function getAllSetLists(): Promise<SetList[]> {
 
 export async function getSetList(id: string): Promise<SetList | null> {
   const docSnap = await getDoc(doc(db, SETLISTS_COLLECTION, id));
-  if (!docSnap.exists()) return null;
-  const data = docSnap.data();
-  const setList = toSetList(docSnap.id, data);
-  // shortcut: lists saved before songIds existed still read the old setListSongs collection; delete once every set list has songIds.
-  if (!Array.isArray(data.songIds)) setList.songIds = await getLegacySongIds(id);
-  return setList;
-}
-
-async function getLegacySongIds(setListId: string): Promise<string[]> {
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', setListId),
-    orderBy('position')
-  );
-  const snapshot = await getDocs(q);
-  return snapshot.docs.map((d) => d.data().songId as string);
+  return docSnap.exists() ? toSetList(docSnap.id, docSnap.data()) : null;
 }
 
 export async function getSetListWithSongs(id: string): Promise<SetListWithSongs | null> {
