@@ -4,7 +4,7 @@ import CodeMirror from '@uiw/react-codemirror';
 import { chordProLanguage } from '../lib/codemirror/chordproLang';
 import { EditorView } from '@codemirror/view';
 import { chordProHighlighting, chordProHighlightingDark, chordProTheme, chordProThemeDark } from '../lib/codemirror/chordproTheme';
-import { getSettings } from '../db/schema';
+import { getSettings } from '../lib/settings';
 import { getSong, updateSong, createSong } from '../services/firestore';
 import { parseAndFormatChordPro, applyAllStyles } from '../lib/chordpro/renderUtils';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -42,7 +42,10 @@ export default function SongEdit() {
   });
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [settings, setSettings] = useState({ fontSize: 16, showChords: true });
+  const [settings, setSettings] = useState(() => {
+    const { fontSize, showChords } = getSettings();
+    return { fontSize, showChords };
+  });
 
   // Load song from Firestore (skip for new songs)
   useEffect(() => {
@@ -90,13 +93,6 @@ export default function SongEdit() {
       .catch(console.error)
       .finally(() => setLoading(false));
   }, [id, isNewSong]);
-
-  // Load settings
-  useEffect(() => {
-    getSettings().then((s) => {
-      setSettings({ fontSize: s.fontSize, showChords: s.showChords });
-    });
-  }, []);
 
   // Debounced preview update
   //

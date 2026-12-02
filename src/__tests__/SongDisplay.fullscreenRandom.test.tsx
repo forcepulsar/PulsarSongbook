@@ -17,9 +17,9 @@ vi.mock('../services/firestore', () => ({
   getAllSongs: vi.fn(),
 }));
 
-vi.mock('../db/schema', () => ({
-  getSettings: vi.fn().mockResolvedValue({ fontSize: 16, showChords: true, scrollSpeed: 1 }),
-  updateSettings: vi.fn().mockResolvedValue(undefined),
+vi.mock('../lib/settings', () => ({
+  getSettings: vi.fn().mockReturnValue({ fontSize: 16, showChords: true, scrollSpeed: 1, theme: 'light' }),
+  updateSettings: vi.fn(),
 }));
 
 vi.mock('../contexts/AuthContext', () => ({

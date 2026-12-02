@@ -9,7 +9,7 @@ Pulsar Songbook is a Progressive Web App for managing and displaying song lyrics
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Vite
-- **Database:** Dexie (IndexedDB) + Firebase Firestore (cloud sync)
+- **Database:** Firebase Firestore (with the SDK's offline cache); settings in `localStorage`
 - **Authentication:** Firebase Auth (Google provider)
 - **ChordPro:** chordsheetjs parser with custom rendering
 - **Editor:** CodeMirror 6 for ChordPro editing
@@ -40,29 +40,31 @@ npm run clean:build
 
 ### Data Layer
 
-**Firestore is the only store for content.** Dexie/IndexedDB is now settings
-only. Do not design against the old "IndexedDB primary, cloud optional" model,
-which this file described until 2026-09-16.
+**Firestore is the only store for content.** Device settings live in
+`localStorage`. Dexie was removed on 2026-12-02; do not reintroduce an
+IndexedDB layer of our own.
 
-1. **Firebase Firestore (primary, and the only source of songs)**
-   - Collections: `songs`, `setLists`, `setListSongs`
+1. **Firebase Firestore (the only source of songs and set lists)**
+   - Collections: `songs`, `setLists`. A set list holds its songs as an ordered
+     `songIds` array, so one save is one write.
+   - The old `setListSongs` junction collection was retired on 2026-12-02.
+     Its documents may still exist as a backup, but nothing reads or writes them.
    - Service: `src/services/firestore.ts`
    - Reads are **public** (`firestore.rules`: `allow read: if true`); writes
-     require an approved user. So viewing needs no auth, and an anonymous
-     client can read the library over the REST API with no key.
+     require an approved user with a verified email. So viewing needs no auth,
+     and an anonymous client can read the library over the REST API with no key.
+   - `firestore.rules` and `firestore.indexes.json` are **not** deployed by CI.
+     Deploy them with `npx firebase-tools deploy --only firestore`.
    - Offline is handled by the SDK's own persistent cache
-     (`persistentLocalCache()` in `src/lib/firebase/config.ts`), which is a
-     *separate* IndexedDB database from the Dexie one below. Every page load
+     (`persistentLocalCache()` in `src/lib/firebase/config.ts`). Every page load
      calls `getAllSongs()`, so one visit caches the whole library.
 
-2. **IndexedDB via Dexie — settings only**
-   - Database: `PulsarSongbook` (Schema v2)
-   - Schema still declares `songs`, `syncQueue`, `setLists`, `setListSongs`,
-     but **nothing writes to them**. Only `settings` is live, read via
-     `getSettings`/`updateSettings` from `src/components/SongDisplay.tsx`,
-     `src/components/SongEdit.tsx` and `src/contexts/ThemeContext.tsx`.
-   - The unused tables are harmless but are not a data source. If you need
-     song data, use `src/services/firestore.ts`.
+2. **Settings: `localStorage`** via `src/lib/settings.ts`
+   - Key `pulsar-settings`: font size, scroll speed, chords on/off, theme.
+   - Synchronous, so the saved theme is applied on the first render.
+   - Falls back to defaults if storage is blocked or the value is corrupt.
+   - Browsers that ran the old app still hold an inert `PulsarSongbook`
+     IndexedDB database. Harmless; nothing opens it.
 
 ### Dual App Architecture
 
@@ -89,7 +91,7 @@ Two independent apps. They share **no code** - only the Firestore data.
      and `GET`-only. Online-only: no local cache.
    - See `LEGACY_VERSION.md`. Editing rules in "iOS 12 Legacy Version" below.
 
-**Important:** the legacy app does *not* read the Dexie database. It used to,
+**Important:** the legacy app does *not* read IndexedDB. It used to,
 which meant it never worked on a real iPad - the modern app is what filled that
 store, and it cannot run on iOS 12.
 
@@ -158,13 +160,13 @@ ChordPro parsing and rendering is handled in `src/lib/chordpro/`:
 - Theme toggle button in header (🌙/☀️)
 - Complete dark mode styling for all components
 - CodeMirror switches between `githubLight` and `githubDark` themes
-- Theme preference persists to IndexedDB
+- Theme preference persists to `localStorage` (`src/lib/settings.ts`)
 - Context: `src/contexts/ThemeContext.tsx`
 - Enable with: `tailwind.config.js` has `darkMode: 'class'`
 
 ### 6. Set Lists (Playlists Feature)
-- **Database**: Upgraded to v2 with `setLists` and `setListSongs` tables
-- **Types**: `SetList`, `SetListSongMap`, `SetListWithSongs` in `src/types/song.ts`
+- **Storage**: `setLists` collection; each doc has an ordered `songIds` array
+- **Types**: `SetList`, `SetListWithSongs` in `src/types/song.ts`
 - **Components**: `SetListList.tsx`, `SetListDisplay.tsx`, `SetListEdit.tsx`
 - **Routes**:
   - `/setlists` - Browse all set lists
@@ -182,7 +184,7 @@ ChordPro parsing and rendering is handled in `src/lib/chordpro/`:
 **Firestore Functions Added:**
 - `getAllSetLists()`, `getSetList()`, `getSetListWithSongs()`
 - `createSetList()`, `updateSetList()`, `deleteSetList()`
-- `addSongToSetList()`, `removeSongFromSetList()`, `reorderSetListSongs()`
+- Add, remove and reorder are all just `updateSetList(id, { songIds })`
 
 ## Firebase Configuration
 
@@ -225,19 +227,12 @@ PWA settings are in `vite.config.ts`:
 
 ## Development Notes
 
-### Dexie schema (historical)
+### Removed storage (historical)
 
-The Dexie database is at schema v2 and declares `songs`, `settings`,
-`syncQueue`, `setLists`, `setListSongs`. **Only `settings` is live.** The rest
-are leftovers from when IndexedDB was the primary store; content moved to
-Firestore and nothing writes to them any more.
-
-They are left in place because dropping a table in Dexie means another version
-bump and migration for no benefit. Treat them as inert - see "Data Layer".
-
-There used to be an IndexedDB-to-Firestore migration tool
-(`src/services/migration.ts`, plus a button in Settings). It was a no-op long
-before it was removed on 2026-09-16; the git history has it if ever needed.
+Dexie/IndexedDB was the primary store once, then settings-only, and was removed
+on 2026-12-02 in favour of `localStorage`. The set list junction collection
+`setListSongs` was replaced by a `songIds` array the same day. The git history
+has both if ever needed.
 
 ### iOS 12 Legacy Version
 
@@ -362,9 +357,8 @@ verbatim rather than importing it, so they cannot drift from what ships.
 
 ### Adding a new song field
 1. Update `src/types/song.ts` (Song interface)
-2. Update `src/db/schema.ts` (IndexedDB schema)
-3. Update `src/services/firestore.ts` (if syncing to Firestore)
-4. Update `src/components/SongMetadataEditor.tsx` (editing UI)
+2. Update `src/services/firestore.ts` (`SONG_NULLABLE_FIELDS` if it is optional)
+3. Update `src/components/SongMetadataEditor.tsx` (editing UI)
 
 ### Modifying ChordPro rendering
 1. Edit `src/lib/chordpro/renderUtils.ts` for rendering logic
@@ -376,18 +370,16 @@ verbatim rather than importing it, so they cannot drift from what ships.
 2. Update README.md keyboard shortcuts section
 
 ### Working with Set Lists
-1. **Store**: Firestore collections `setLists` and `setListSongs`. The Dexie
-   tables of the same name are dead - do not use them.
+1. **Store**: Firestore collection `setLists`. Song order is the `songIds` array.
 2. **Firestore**: Functions in `src/services/firestore.ts` (see "Recent Features" section)
 3. **Types**: Import from `src/types/song.ts` - `SetList`, `SetListWithSongs`
-4. **Junction Table**: `setListSongs` maps songs to set lists with position ordering
+4. Songs deleted after a list was saved are skipped on read and dropped on the next save.
 
 ## Code Patterns
 
 ### Fetching songs
 
-Songs come from Firestore, not Dexie. `db.songs` exists in the schema but
-nothing writes to it.
+Songs come from Firestore.
 
 ```typescript
 import { getAllSongs } from '../services/firestore';
@@ -398,10 +390,13 @@ useEffect(() => {
 }, []);
 ```
 
-Dexie is only for settings:
+Settings are synchronous `localStorage`:
 
 ```typescript
-import { getSettings, updateSettings } from '../db/schema';
+import { getSettings, updateSettings } from '../lib/settings';
+
+const [fontSize, setFontSize] = useState(() => getSettings().fontSize);
+updateSettings({ fontSize: 18 });
 ```
 
 ### Using Firebase Firestore
@@ -435,7 +430,7 @@ function MyComponent() {
 
 ### Working with Set Lists
 ```typescript
-import { getAllSetLists, getSetListWithSongs, addSongToSetList } from '../services/firestore';
+import { getAllSetLists, getSetListWithSongs, updateSetList } from '../services/firestore';
 
 // Get all set lists
 const setLists = await getAllSetLists();
@@ -443,6 +438,6 @@ const setLists = await getAllSetLists();
 // Get set list with songs populated
 const setListWithSongs = await getSetListWithSongs(setListId);
 
-// Add song to set list (appends to end)
-await addSongToSetList(setListId, songId);
+// Add, remove or reorder: write the whole ordered list in one update
+await updateSetList(setListId, { songIds: [...setList.songIds, songId] });
 ```

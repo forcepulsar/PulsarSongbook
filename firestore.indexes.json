@@ -1,33 +1,4 @@
 {
-  "indexes": [
-    {
-      "collectionGroup": "setListSongs",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "setListId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "position",
-          "order": "ASCENDING"
-        }
-      ]
-    },
-    {
-      "collectionGroup": "setListSongs",
-      "queryScope": "COLLECTION",
-      "fields": [
-        {
-          "fieldPath": "setListId",
-          "order": "ASCENDING"
-        },
-        {
-          "fieldPath": "position",
-          "order": "DESCENDING"
-        }
-      ]
-    }
-  ],
+  "indexes": [],
   "fieldOverrides": []
 }
