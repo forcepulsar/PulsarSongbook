@@ -1,6 +1,6 @@
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { getSetListWithSongs, createSetList, updateSetList, getAllSongs, addSongToSetList, removeSongFromSetList, reorderSetListSongs } from '../services/firestore';
+import { getSetListWithSongs, createSetList, updateSetList, getAllSongs } from '../services/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import type { SetListWithSongs, Song } from '../types/song';
 
@@ -61,52 +61,20 @@ export default function SetListEdit() {
 
     setIsSaving(true);
     try {
+      // One write per save: the order on screen is the order stored.
+      // An emptied description goes as '' so it is cleared, not kept.
+      const fields = {
+        name: name.trim(),
+        description: description.trim(),
+        songIds: selectedSongs.map((s) => s.id)
+      };
       if (isNewSetList) {
-        // Create new set list
-        const newSetListId = await createSetList(
-          { name: name.trim(), description: description.trim() || undefined },
-          currentUser.uid
-        );
-
-        // Add songs
-        for (const song of selectedSongs) {
-          await addSongToSetList(newSetListId, song.id);
-        }
-
+        const newSetListId = await createSetList(fields, currentUser.uid);
         alert('Set list created successfully!');
         navigate(`/setlist/${newSetListId}`);
       } else {
         if (!id) return;
-
-        // Update set list metadata
-        await updateSetList(id, {
-          name: name.trim(),
-          description: description.trim() || undefined
-        });
-
-        // Update song list
-        const currentSongIds = setList?.songs.map((s) => s.id) || [];
-        const newSongIds = selectedSongs.map((s) => s.id);
-
-        // Add new songs
-        for (const song of selectedSongs) {
-          if (!currentSongIds.includes(song.id)) {
-            await addSongToSetList(id, song.id);
-          }
-        }
-
-        // Remove deleted songs
-        for (const songId of currentSongIds) {
-          if (!newSongIds.includes(songId)) {
-            await removeSongFromSetList(id, songId);
-          }
-        }
-
-        // Reorder if needed
-        if (newSongIds.length > 0) {
-          await reorderSetListSongs(id, newSongIds);
-        }
-
+        await updateSetList(id, fields);
         alert('Set list updated successfully!');
         navigate(`/setlist/${id}`);
       }

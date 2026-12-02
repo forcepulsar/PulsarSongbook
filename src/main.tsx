@@ -12,23 +12,7 @@ import { ThemeProvider } from './contexts/ThemeContext'
 // to ES2022, so on Safari 12 it fails to parse and nothing in it runs - which
 // is precisely why the old in-bundle check never worked. See issue #12.
 
-// =============================================================================
-// Service Worker Registration
-// =============================================================================
-
-// Register service worker (vite-plugin-pwa handles this automatically)
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(
-      (registration) => {
-        console.log('[PWA] Service Worker registered:', registration);
-      },
-      (error) => {
-        console.log('[PWA] Service Worker registration failed:', error);
-      }
-    );
-  });
-}
+// Service worker: vite-plugin-pwa injects /registerSW.js into index.html at build time.
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

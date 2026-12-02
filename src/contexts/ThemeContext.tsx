@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { getSettings, updateSettings } from '../db/schema';
+import { getSettings, updateSettings } from '../lib/settings';
 
 type Theme = 'light' | 'dark';
 
@@ -13,19 +13,8 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('light');
-
-  // Load theme from IndexedDB on mount
-  useEffect(() => {
-    getSettings()
-      .then((settings) => {
-        const savedTheme = settings.theme || 'light';
-        setThemeState(savedTheme);
-      })
-      .catch((error) => {
-        console.error('Error loading theme:', error);
-      });
-  }, []);
+  // Read synchronously so the first paint already has the saved theme.
+  const [theme, setThemeState] = useState<Theme>(() => getSettings().theme);
 
   // Apply theme to HTML element whenever it changes
   useEffect(() => {
@@ -39,9 +28,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
-    updateSettings({ theme: newTheme }).catch((error) => {
-      console.error('Error saving theme:', error);
-    });
+    updateSettings({ theme: newTheme });
   };
 
   const toggleTheme = () => {

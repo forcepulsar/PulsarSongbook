@@ -1,25 +1,18 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { getAllSetLists, getSetListSongCounts } from '../services/firestore';
+import { getAllSetLists } from '../services/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import type { SetList } from '../types/song';
 
 export default function SetListList() {
   const [setLists, setSetLists] = useState<SetList[]>([]);
-  const [songCounts, setSongCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { isApproved } = useAuth();
 
   useEffect(() => {
     getAllSetLists()
-      .then(async (lists) => {
-        setSetLists(lists);
-        if (lists.length > 0) {
-          const counts = await getSetListSongCounts(lists.map((l) => l.id));
-          setSongCounts(counts);
-        }
-      })
+      .then(setSetLists)
       .catch((err) => {
         console.error('Error loading set lists:', err);
         setError('Failed to load set lists');
@@ -87,7 +80,7 @@ export default function SetListList() {
                   )}
                   <div className="flex items-center gap-3 mt-2">
                     <span className="text-xs font-medium text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded-full">
-                      {songCounts[setList.id] ?? 0} song{(songCounts[setList.id] ?? 0) !== 1 ? 's' : ''}
+                      {setList.songIds.length} song{setList.songIds.length !== 1 ? 's' : ''}
                     </span>
                     <span className="text-gray-400 dark:text-gray-500 text-xs">
                       Updated {new Date(setList.updatedAt).toLocaleDateString()}

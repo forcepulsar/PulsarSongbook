@@ -9,16 +9,28 @@ import {
   query,
   orderBy,
   where,
-  Timestamp,
-  writeBatch
+  Timestamp
 } from 'firebase/firestore';
-import type { DocumentReference } from 'firebase/firestore';
+import type { DocumentData } from 'firebase/firestore';
 import { db } from '../lib/firebase/config';
 import type { Song, SetList, SetListWithSongs } from '../types/song';
 
 const SONGS_COLLECTION = 'songs';
 const SETLISTS_COLLECTION = 'setLists';
 const SETLIST_SONGS_COLLECTION = 'setListSongs';
+
+const SONG_NULLABLE_FIELDS = ['priority', 'artist', 'language', 'difficulty', 'myLevel', 'chordProStatus', 'learningResource', 'editingNotes'];
+const SETLIST_NULLABLE_FIELDS = ['description'];
+
+/** Firestore rejects undefined, so drop it; an emptied optional field is stored as null so it clears. */
+function cleanForFirestore(data: object, nullableFields: string[]): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value === undefined) continue;
+    cleaned[key] = value === '' && nullableFields.includes(key) ? null : value;
+  }
+  return cleaned;
+}
 
 /** A Firestore Timestamp, an already-converted Date, or a raw date value. */
 type TimestampLike =
@@ -39,57 +51,32 @@ function timestampToDate(timestamp: TimestampLike): Date {
   return new Date(timestamp as string | number);
 }
 
-export async function getAllSongs(): Promise<Song[]> {
-  const q = query(collection(db, SONGS_COLLECTION), orderBy('title'));
-  const querySnapshot = await getDocs(q);
-
-  return querySnapshot.docs.map((doc) => {
-    const data = doc.data();
-    return {
-      id: doc.id,
-      ...data,
-      createdAt: timestampToDate(data.createdAt),
-      updatedAt: timestampToDate(data.updatedAt)
-    } as Song;
-  });
-}
-
-export async function getSong(id: string): Promise<Song | null> {
-  const docRef = doc(db, SONGS_COLLECTION, id);
-  const docSnap = await getDoc(docRef);
-
-  if (!docSnap.exists()) return null;
-
-  const data = docSnap.data();
+function toSong(id: string, data: DocumentData): Song {
   return {
-    id: docSnap.id,
+    id,
     ...data,
     createdAt: timestampToDate(data.createdAt),
     updatedAt: timestampToDate(data.updatedAt)
   } as Song;
 }
 
+export async function getAllSongs(): Promise<Song[]> {
+  const q = query(collection(db, SONGS_COLLECTION), orderBy('title'));
+  const querySnapshot = await getDocs(q);
+  return querySnapshot.docs.map((d) => toSong(d.id, d.data()));
+}
+
+export async function getSong(id: string): Promise<Song | null> {
+  const docSnap = await getDoc(doc(db, SONGS_COLLECTION, id));
+  return docSnap.exists() ? toSong(docSnap.id, docSnap.data()) : null;
+}
+
 export async function createSong(
   songData: Omit<Song, 'id' | 'createdAt' | 'updatedAt'>,
   userId: string
 ): Promise<string> {
-  // Filter out undefined values - Firestore doesn't accept them
-  // But convert empty strings to null for optional fields
-  const cleanedData: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(songData)) {
-    if (value !== undefined) {
-      // Convert empty strings to null for optional fields
-      if (value === '' && ['priority', 'artist', 'language', 'difficulty', 'myLevel', 'chordProStatus', 'learningResource', 'editingNotes'].includes(key)) {
-        cleanedData[key] = null;
-      } else {
-        cleanedData[key] = value;
-      }
-    }
-  }
-
   const docRef = await addDoc(collection(db, SONGS_COLLECTION), {
-    ...cleanedData,
+    ...cleanForFirestore(songData, SONG_NULLABLE_FIELDS),
     createdBy: userId,
     createdAt: Timestamp.now(),
     updatedAt: Timestamp.now()
@@ -104,246 +91,81 @@ export async function updateSong(
 ): Promise<void> {
   const docRef = doc(db, SONGS_COLLECTION, id);
 
-  // Filter out undefined values - Firestore doesn't accept them
-  // But convert empty strings to null for optional fields
-  const cleanedUpdates: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (value !== undefined) {
-      // Convert empty strings to null for optional fields
-      if (value === '' && ['priority', 'artist', 'language', 'difficulty', 'myLevel', 'chordProStatus', 'learningResource', 'editingNotes'].includes(key)) {
-        cleanedUpdates[key] = null;
-      } else {
-        cleanedUpdates[key] = value;
-      }
-    }
-  }
-
   await updateDoc(docRef, {
-    ...cleanedUpdates,
+    ...cleanForFirestore(updates, SONG_NULLABLE_FIELDS),
     updatedAt: Timestamp.now()
   });
-}
-
-export async function deleteSong(id: string): Promise<void> {
-  const docRef = doc(db, SONGS_COLLECTION, id);
-  await deleteDoc(docRef);
 }
 
 // =============================================================================
 // SET LIST FUNCTIONS
 // =============================================================================
 
-export async function getAllSetLists(): Promise<SetList[]> {
-  const q = query(collection(db, SETLISTS_COLLECTION), orderBy('name'));
-  const querySnapshot = await getDocs(q);
-
-  return querySnapshot.docs.map((doc) => {
-    const data = doc.data();
-    return {
-      id: doc.id,
-      ...data,
-      createdAt: timestampToDate(data.createdAt),
-      updatedAt: timestampToDate(data.updatedAt)
-    } as SetList;
-  });
-}
-
-export async function getSetListSongCounts(setListIds: string[]): Promise<Record<string, number>> {
-  if (setListIds.length === 0) return {};
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', 'in', setListIds)
-  );
-  const snapshot = await getDocs(q);
-  const counts: Record<string, number> = {};
-  snapshot.docs.forEach((d) => {
-    const id = d.data().setListId as string;
-    counts[id] = (counts[id] ?? 0) + 1;
-  });
-  return counts;
-}
-
-export async function getSetList(id: string): Promise<SetList | null> {
-  const docRef = doc(db, SETLISTS_COLLECTION, id);
-  const docSnap = await getDoc(docRef);
-
-  if (!docSnap.exists()) return null;
-
-  const data = docSnap.data();
+function toSetList(id: string, data: DocumentData): SetList {
   return {
-    id: docSnap.id,
+    id,
     ...data,
+    songIds: Array.isArray(data.songIds) ? data.songIds : [],
     createdAt: timestampToDate(data.createdAt),
     updatedAt: timestampToDate(data.updatedAt)
   } as SetList;
+}
+
+export async function getAllSetLists(): Promise<SetList[]> {
+  const q = query(collection(db, SETLISTS_COLLECTION), orderBy('name'));
+  const querySnapshot = await getDocs(q);
+  return querySnapshot.docs.map((d) => toSetList(d.id, d.data()));
+}
+
+export async function getSetList(id: string): Promise<SetList | null> {
+  const docSnap = await getDoc(doc(db, SETLISTS_COLLECTION, id));
+  if (!docSnap.exists()) return null;
+  const data = docSnap.data();
+  const setList = toSetList(docSnap.id, data);
+  // shortcut: lists saved before songIds existed still read the old setListSongs collection; delete once every set list has songIds.
+  if (!Array.isArray(data.songIds)) setList.songIds = await getLegacySongIds(id);
+  return setList;
+}
+
+async function getLegacySongIds(setListId: string): Promise<string[]> {
+  const q = query(
+    collection(db, SETLIST_SONGS_COLLECTION),
+    where('setListId', '==', setListId),
+    orderBy('position')
+  );
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map((d) => d.data().songId as string);
 }
 
 export async function getSetListWithSongs(id: string): Promise<SetListWithSongs | null> {
   const setList = await getSetList(id);
   if (!setList) return null;
 
-  // Get all song mappings for this set list, ordered by position
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', id),
-    orderBy('position')
-  );
-  const querySnapshot = await getDocs(q);
-
-  // Fetch all songs in parallel
-  const songPromises = querySnapshot.docs.map((doc) => {
-    const data = doc.data();
-    return getSong(data.songId);
-  });
-
-  const songs = (await Promise.all(songPromises)).filter((song): song is Song => song !== null);
-
-  return {
-    ...setList,
-    songs
-  };
+  // Songs deleted since the list was saved come back null and are skipped.
+  const songs = await Promise.all(setList.songIds.map((songId) => getSong(songId)));
+  return { ...setList, songs: songs.filter((song): song is Song => song !== null) };
 }
 
 export async function createSetList(
   setListData: Omit<SetList, 'id' | 'createdAt' | 'updatedAt'>,
   userId: string
 ): Promise<string> {
-  const cleanedData: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(setListData)) {
-    if (value !== undefined) {
-      if (value === '' && ['description'].includes(key)) {
-        cleanedData[key] = null;
-      } else {
-        cleanedData[key] = value;
-      }
-    }
-  }
-
   const docRef = await addDoc(collection(db, SETLISTS_COLLECTION), {
-    ...cleanedData,
+    ...cleanForFirestore(setListData, SETLIST_NULLABLE_FIELDS),
     createdBy: userId,
     createdAt: Timestamp.now(),
     updatedAt: Timestamp.now()
   });
-
   return docRef.id;
 }
 
-export async function updateSetList(
-  id: string,
-  updates: Partial<SetList>
-): Promise<void> {
-  const docRef = doc(db, SETLISTS_COLLECTION, id);
-
-  const cleanedUpdates: Record<string, unknown> = {};
-
-  for (const [key, value] of Object.entries(updates)) {
-    if (value !== undefined) {
-      if (value === '' && ['description'].includes(key)) {
-        cleanedUpdates[key] = null;
-      } else {
-        cleanedUpdates[key] = value;
-      }
-    }
-  }
-
-  await updateDoc(docRef, {
-    ...cleanedUpdates,
+export async function updateSetList(id: string, updates: Partial<SetList>): Promise<void> {
+  await updateDoc(doc(db, SETLISTS_COLLECTION, id), {
+    ...cleanForFirestore(updates, SETLIST_NULLABLE_FIELDS),
     updatedAt: Timestamp.now()
   });
 }
 
 export async function deleteSetList(id: string): Promise<void> {
-  // Delete the set list and all its song mappings in a batch
-  const batch = writeBatch(db);
-
-  // Delete the set list
-  const setListRef = doc(db, SETLISTS_COLLECTION, id);
-  batch.delete(setListRef);
-
-  // Delete all song mappings
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', id)
-  );
-  const querySnapshot = await getDocs(q);
-  querySnapshot.docs.forEach((doc) => {
-    batch.delete(doc.ref);
-  });
-
-  await batch.commit();
-}
-
-export async function addSongToSetList(setListId: string, songId: string): Promise<void> {
-  // Get current max position
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', setListId),
-    orderBy('position', 'desc')
-  );
-  const querySnapshot = await getDocs(q);
-
-  const maxPosition = querySnapshot.empty ? -1 : querySnapshot.docs[0].data().position;
-  const newPosition = maxPosition + 1;
-
-  await addDoc(collection(db, SETLIST_SONGS_COLLECTION), {
-    setListId,
-    songId,
-    position: newPosition,
-    createdAt: Timestamp.now()
-  });
-
-  // Update the set list's updatedAt timestamp
-  await updateSetList(setListId, {});
-}
-
-export async function removeSongFromSetList(setListId: string, songId: string): Promise<void> {
-  // Find and delete the mapping
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', setListId),
-    where('songId', '==', songId)
-  );
-  const querySnapshot = await getDocs(q);
-
-  const batch = writeBatch(db);
-  querySnapshot.docs.forEach((doc) => {
-    batch.delete(doc.ref);
-  });
-  await batch.commit();
-
-  // Update the set list's updatedAt timestamp
-  await updateSetList(setListId, {});
-}
-
-export async function reorderSetListSongs(setListId: string, songIds: string[]): Promise<void> {
-  // Get all current mappings
-  const q = query(
-    collection(db, SETLIST_SONGS_COLLECTION),
-    where('setListId', '==', setListId)
-  );
-  const querySnapshot = await getDocs(q);
-
-  // Create a map of songId -> docRef
-  const mappingMap = new Map<string, DocumentReference>();
-  querySnapshot.docs.forEach((doc) => {
-    const data = doc.data();
-    mappingMap.set(data.songId, doc.ref);
-  });
-
-  // Update positions in a batch
-  const batch = writeBatch(db);
-  songIds.forEach((songId, index) => {
-    const docRef = mappingMap.get(songId);
-    if (docRef) {
-      batch.update(docRef, { position: index });
-    }
-  });
-
-  await batch.commit();
-
-  // Update the set list's updatedAt timestamp
-  await updateSetList(setListId, {});
+  await deleteDoc(doc(db, SETLISTS_COLLECTION, id));
 }

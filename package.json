@@ -15,22 +15,17 @@
     "build:cf": "node scripts/check-build-env.mjs && npm run lint && npm run build && npm run test:run"
   },
   "dependencies": {
-    "@codemirror/commands": "^6.3.3",
-    "@codemirror/lang-markdown": "^6.2.4",
-    "@codemirror/search": "^6.5.5",
+    "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.4.0",
     "@codemirror/view": "^6.23.0",
     "@uiw/codemirror-theme-github": "^4.21.21",
     "@uiw/react-codemirror": "^4.21.21",
     "chordsheetjs": "^13.0.0",
-    "dexie": "^4.2.1",
-    "dexie-react-hooks": "^4.2.0",
     "firebase": "^12.8.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-icons": "^5.5.0",
-    "react-router-dom": "^7.12.0",
-    "uuid": "^13.0.0"
+    "react-router-dom": "^7.12.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -41,7 +36,6 @@
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
-    "@types/uuid": "^10.0.0",
     "@vitejs/plugin-react": "^5.1.1",
     "acorn": "8.16.0",
     "autoprefixer": "^10.4.23",
@@ -57,7 +51,6 @@
     "vite": "^8.0.16",
     "vite-plugin-pwa": "^1.2.0",
     "vitest": "^4.0.18",
-    "workbox-window": "^7.4.0",
     "wrangler": "^4.131.2"
   }
 }

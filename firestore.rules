@@ -5,6 +5,7 @@ service cloud.firestore {
     // Helper function to check if user is approved
     function isApprovedUser() {
       return request.auth != null
+        && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/approvedUsers/$(request.auth.token.email));
     }
 

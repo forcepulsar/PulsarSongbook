@@ -1,7 +1,7 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FaGoogle, FaYoutube, FaSpotify } from 'react-icons/fa';
-import { getSettings, updateSettings } from '../db/schema';
+import { getSettings, updateSettings } from '../lib/settings';
 import { getSong } from '../services/firestore';
 import { useAuth } from '../contexts/AuthContext';
 import { formatTransposedChordPro, applyAllStyles } from '../lib/chordpro/renderUtils';
@@ -20,8 +20,9 @@ export default function SongDisplay() {
   const pageRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
 
-  const [fontSize, setFontSize] = useState(FONT.DEFAULT_SIZE);
-  const [showChords, setShowChords] = useState(true);
+  const [savedSettings] = useState(getSettings);
+  const [fontSize, setFontSize] = useState(savedSettings.fontSize);
+  const [showChords, setShowChords] = useState(savedSettings.showChords);
   const [song, setSong] = useState<Song | null>(null);
   const [loading, setLoading] = useState(true);
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -76,10 +77,9 @@ export default function SongDisplay() {
     toggleScroll,
     increaseSpeed,
     decreaseSpeed,
-    setScrollSpeed,
   } = useAutoScroll({
     containerRef: scrollContainerRef,
-    speed: SCROLL.DEFAULT_SPEED,
+    speed: savedSettings.scrollSpeed,
   });
 
   // Scroll to top when song changes
@@ -90,18 +90,14 @@ export default function SongDisplay() {
     }
   }, [id]);
 
-  // Load settings
-  useEffect(() => {
-    getSettings().then((settings) => {
-      setFontSize(settings.fontSize);
-      setShowChords(settings.showChords);
-      setScrollSpeed(settings.scrollSpeed);
-    });
-  }, [setScrollSpeed]);
-
   // Render and style the ChordPro content
   useEffect(() => {
-    if (!song || !song.chordProContent || !contentRef.current) return;
+    if (!contentRef.current) return;
+    // A song with no lyrics must not keep showing the previous song's.
+    if (!song || !song.chordProContent) {
+      contentRef.current.textContent = '';
+      return;
+    }
 
     if (formatted.html !== null) {
       contentRef.current.innerHTML = formatted.html;
