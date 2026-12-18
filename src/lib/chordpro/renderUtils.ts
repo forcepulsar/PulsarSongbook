@@ -4,6 +4,46 @@ import { transposeChordLabel } from './transpose';
 import * as StyleUtils from './styleUtils';
 import * as ChordUtils from './chordUtils';
 
+// Literal sections keep their whitespace: tab, grid, and any other
+// start_of_* environment (textblock, abc, ly...) except the lyric
+// sections verse, chorus and bridge. Selectors ({eot-guitar}) allowed.
+const BLOCK_START = /^\{\s*(sot|sog|start_of_(?!verse|chorus|bridge)\w+)\b/i;
+const BLOCK_END = /^\{\s*(eot|eog|end_of_(?!verse|chorus|bridge)\w+)\b/i;
+
+/**
+ * Make spacing independent of stray whitespace in the stored song.
+ * A line holding only a space is not blank to ChordSheetJS, so it would
+ * become an empty row instead of a section break, and a run of blank
+ * lines becomes a run of empty paragraphs. Outside literal blocks we
+ * therefore: blank out whitespace-only lines, collapse blank runs to one,
+ * trim directives and trailing space, and drop one stray leading space
+ * (pasted songs often have one on every line). Two or more leading
+ * spaces are kept: that is deliberate indentation.
+ */
+function normalizeWhitespace(chordProContent: string): string {
+  const out: string[] = [];
+  let inBlock = false;
+
+  for (const raw of chordProContent.split('\n')) {
+    const line = raw.trim();
+    if (inBlock) {
+      out.push(raw.trimEnd());
+      if (BLOCK_END.test(line)) inBlock = false;
+      continue;
+    }
+    if (BLOCK_START.test(line)) inBlock = true;
+    if (line === '' && (out.length === 0 || out[out.length - 1] === '')) continue;
+    if (line === '' || line.startsWith('{')) {
+      out.push(line);
+    } else {
+      out.push(raw.trimEnd().replace(/^[ \t](?![ \t])/, ''));
+    }
+  }
+
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  return out.join('\n');
+}
+
 /**
  * Escape '#' characters in plain-text lines so ChordSheetJS
  * does not treat them as comments. We:
@@ -55,7 +95,7 @@ export function formatTransposedChordPro(chordProContent: string, semitones: num
   const parser = new ChordProParser();
 
   // Protect plain-text lines from '#' being interpreted as comments
-  const safeContent = escapeSharpsInPlainText(chordProContent);
+  const safeContent = escapeSharpsInPlainText(normalizeWhitespace(chordProContent || ''));
 
   const unchangedLabels = new Set<string>();
   const original = parser.parse(safeContent);
@@ -115,6 +155,29 @@ export function applyAllStyles(
     }
 
     ChordUtils.setupColumnWithChord(element, chord, lyrics, fontSize);
+  });
+
+  // Every line is one row high unless it has both chords and lyrics:
+  //  - no chord (lyrics, section label): no room reserved above it;
+  //  - chords only (an intro row): chords sit inline, no empty lyric line.
+  const hasText = (el: Element) => !!el.textContent?.replace(/\u00a0/g, '').trim();
+  //  - chords hidden: no row reserves room, and chord-only rows go.
+  container.querySelectorAll<HTMLElement>('.row').forEach((row) => {
+    const hasChord = [...row.querySelectorAll('.chord')].some(hasText);
+    const hasLyrics = [...row.querySelectorAll('.lyrics')].some(hasText);
+    if (!showChords && hasChord && !hasLyrics && !row.querySelector('.comment')) {
+      row.style.display = 'none';
+      return;
+    }
+    if (hasChord && hasLyrics && showChords) return;
+    row.querySelectorAll<HTMLElement>('.column').forEach((col) => {
+      col.style.paddingTop = '0';
+      if (!hasChord || !showChords) return;
+      const chord = col.querySelector<HTMLElement>('.chord');
+      if (chord) chord.style.position = 'static';
+      const lyrics = col.querySelector<HTMLElement>('.lyrics');
+      if (lyrics) lyrics.style.display = 'none';
+    });
   });
 
   // Style lyrics
