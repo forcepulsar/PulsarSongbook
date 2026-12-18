@@ -3,7 +3,7 @@ import { Chord } from 'chordsheetjs';
 // ChordSheetJS accepts arbitrary suffixes (even "Capo" as C + apo).
 // Validate complete tokens before asking it to do the musical arithmetic.
 const CHORD = /^[A-G][#b]?(?:maj|min|ma|dim|aug|sus|add|m|M|\d+|[#b]\d+|\+|°|ø)*(?:\((?:[#b]?\d+)(?:,[#b]?\d+)*\))?(?:\/[A-G][#b]?)?$/;
-const MARKER = /^(?:N\.C\.|[xX]\d+|\d+[xX]|\d+\/\d+|[-/]+)$/;
+const MARKER = /^(?:N\.C\.|%|[xX]\d+|\d+[xX]|\d+\/\d+|[-/]+)$/;
 
 export function transposeChordLabel(label: string, semitones: number): {
   text: string;
@@ -29,7 +29,9 @@ export function transposeChordLabel(label: string, semitones: number): {
     }
     const shifted = chord.transpose(semitones)
       .useAccidental('#')
-      .normalize();
+      // Fix the note spelling (B# -> C) but keep the suffix as written,
+      // or Cmaj7 comes out as Cma7 and Gsus4 as Gsus.
+      .normalize(null, { normalizeSuffix: false });
     return prefix + shifted.toString() + suffix;
   }).join('');
 

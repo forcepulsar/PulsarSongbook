@@ -37,10 +37,11 @@ export function applyChordStyles(
     left: '0',
     height: `${fontSize * 1.2}px`,
     whiteSpace: 'pre',
-    minWidth: `${Math.max((chord.textContent?.length || 0) * 0.8, 1.5)}em`,
+    // Left-aligned over its syllable; the column (setupColumnWithChord)
+    // reserves the width, so the label never spills into the next chord.
     display: showChords ? 'block' : 'none',
     fontSize: `${fontSize}px`,
-    textAlign: 'center'
+    textAlign: 'left'
   });
 }
 
@@ -54,7 +55,7 @@ export function handleConsecutiveChords(row: HTMLElement): void {
     const lyrics = element.querySelector('.lyrics') as HTMLElement | null;
 
     if (chord && lyrics && lyrics.textContent?.trim() === '') {
-      lyrics.style.minWidth = `${Math.max((chord.textContent?.length || 0) * 0.8, 1.5)}em`;
+      lyrics.style.minWidth = `${(chord.textContent?.trim().length || 0) + 1}ch`;
       element.style.marginRight = '0.2em';
     }
   });
@@ -66,7 +67,12 @@ export function setupColumnWithChord(
   lyrics: HTMLElement | null,
   fontSize: number
 ): void {
-  const minWidth = `${Math.max((chord?.textContent?.length || 0) * 0.8, 1.5)}em`;
+  // Only a chord needs room: wide enough for its name plus one space, so
+  // the next chord cannot touch it. The sheet is monospace, so 1ch is one
+  // character. A column without a chord gets no minimum, or a mid-word
+  // split ("go a[G]way") opens a gap inside the word.
+  const chordLength = chord?.textContent?.trim().length || 0;
+  const minWidth = chordLength ? `${chordLength + 1}ch` : '';
 
   Object.assign(col.style, {
     display: 'inline-block',

@@ -14,7 +14,7 @@ describe('transposition', () => {
     ['F#m7', 1, 'Gm7'], ['Bb', 1, 'B'], ['B', 1, 'C'],
     ['C', -1, 'B'], ['C7(b9)', 2, 'D7(b9)'], ['F#m7add11', 2, 'G#m7add11'],
     ['|C G/B Am| x2', 2, '|D A/C# Bm| x2'], ['(Em), G, D, A', 2, '(F#m), A, E, B'],
-    ['F7*', 2, 'G7*'], ['N.C.', 2, 'N.C.'], ['C', 12, 'C'], ['C', -12, 'C'],
+    ['F7*', 2, 'G7*'], ['| D | % | D |', 2, '| E | % | E |'], ['N.C.', 2, 'N.C.'], ['C', 12, 'C'], ['C', -12, 'C'],
   ])('transposes %s by %i to %s', (input, delta, expected) => {
     expect(transposeChordLabel(input, delta)).toEqual({ text: expected, unchanged: false });
   });
@@ -39,5 +39,19 @@ describe('transposition', () => {
     const before = parseAndFormatChordPro(input);
     formatTransposedChordPro(input, 3);
     expect(formatTransposedChordPro(input, 0)).toEqual({ html: before, unchangedLabels: [] });
+  });
+});
+
+describe('chord names render as written', () => {
+  it.each(['Cmaj7/G', 'Cmaj7', 'DmM7', 'Gsus4', 'Bbmaj7', 'Cadd9', 'C*'])('keeps %s unchanged at zero', label => {
+    expect(chords(parseAndFormatChordPro(`[${label}]word`))).toEqual([label]);
+  });
+
+  it.each([
+    ['Cmaj7/G', 2, 'Dmaj7/A'], ['Gsus4', 2, 'Asus4'], ['DmM7', 2, 'EmM7'],
+    ['Bbmaj7', 2, 'Cmaj7'], ['Cadd9', 2, 'Dadd9'],
+  ])('transposes %s by %i to %s without rewriting the suffix', (input, delta, expected) => {
+    expect(transposeChordLabel(input, delta)).toEqual({ text: expected, unchanged: false });
+    expect(chords(formatTransposedChordPro(`[${input}]word`, delta).html)).toEqual([expected]);
   });
 });

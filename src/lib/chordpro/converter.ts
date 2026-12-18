@@ -6,29 +6,40 @@ const CHORD_PATTERN =
       '(?:#|b)?' +
       '(?:maj|min|m|M|dim|aug|sus|add)?' +
       '[0-9]*' +
+      '(?:M[0-9]+)?' +          // minor-major: DmM7
       '(?:(?:sus|add)[0-9]*)?' +
       '(?:b5|#5|b9|#9|#11|b13)?' +
       '(?:\\([^)]+\\))?' +
       '(?:/[A-G](?:#|b)?)?' +
+      '\\*?' +                 // performance mark: C*
   ')';
 
-const isChordLineRegex = new RegExp(
-  `^[\\s]*${CHORD_PATTERN}(?:\\s+${CHORD_PATTERN})*\\s*$`
-);
+const chordTokenRegex = new RegExp(`^${CHORD_PATTERN}$`);
+
+// A line of chords, optionally with bar lines and repeat marks:
+// "C  G  Am" or "| C | C Cmaj7/G | % |". Needs at least one real chord.
+function isChordLine(line: string): boolean {
+  const tokens = line.trim().split(/\s+/);
+  return (
+    tokens.every((t) => t === '|' || t === '%' || chordTokenRegex.test(t)) &&
+    tokens.some((t) => chordTokenRegex.test(t))
+  );
+}
 const chordRegex = new RegExp(CHORD_PATTERN, 'g');
 
 function snapToWordStart(text: string, pos: number): number {
   if (pos <= 0) return 0;
   if (pos >= text.length) return text.length;
-  if (text[pos - 1] === ' ') return pos;      // already at word start
+  // A hyphen splits a sung word ("spri-ing"), so it starts a syllable.
+  if (text[pos - 1] === ' ' || text[pos - 1] === '-') return pos;
   if (text[pos] === ' ') {                     // on a space — skip to next word
     let next = pos;
     while (next < text.length && text[next] === ' ') next++;
     return next;
   }
-  // mid-word — walk left to word start
+  // mid-word — walk left to word or syllable start
   let start = pos;
-  while (start > 0 && text[start - 1] !== ' ') start--;
+  while (start > 0 && text[start - 1] !== ' ' && text[start - 1] !== '-') start--;
   return start;
 }
 
@@ -66,10 +77,14 @@ export function convertToChordPro(input: string): string {
       continue;
     }
 
-    if (/^\[.*\]$/.test(currentLine)) {
-      const sectionName = currentLine.slice(1, -1);
+    // "[Verse 1]", or "[Chorus] (key change)" with a trailing note
+    const section = currentLine.match(/^\[([^\]]+)\]\s*(\(.*\))?$/);
+    if (section) {
+      const sectionName = section[2] ? `${section[1]} ${section[2]}` : section[1];
 
-      if (inChorus && !sectionName.toLowerCase().startsWith('chorus')) {
+      // Close an open chorus before any new section, a chorus included.
+      if (inChorus) {
+        while (output.length > 0 && output[output.length - 1] === '') output.pop();
         output.push('{eoc}');
         output.push('');
         inChorus = false;
@@ -79,7 +94,7 @@ export function convertToChordPro(input: string): string {
         output.push('{c:Intro}');
       } else if (sectionName.toLowerCase().startsWith('chorus')) {
         output.push('{soc}');
-        output.push('{c:Chorus}');
+        output.push(`{c:${sectionName}}`);
         inChorus = true;
       } else {
         output.push(`{c:${sectionName}}`);
@@ -90,11 +105,13 @@ export function convertToChordPro(input: string): string {
 
     previousLineWasSection = false;
 
-    const isChord = isChordLineRegex.test(currentLine);
+    const isChord = isChordLine(currentLine);
     const nextLine = i + 1 < lines.length ? lines[i + 1].trimEnd() : '';
 
     if (isChord) {
-      if (nextLine === '') {
+      // A bar row ("| C | G |") keeps its bars: emit it whole, as its own
+      // label line, and leave any lyric line below for the next pass.
+      if (nextLine === '' || /(^|\s)[|%](\s|$)/.test(currentLine)) {
         output.push(`[${currentLine.trim()}]`);
       } else {
         const chords: { chord: string; position: number }[] = [];
@@ -107,18 +124,29 @@ export function convertToChordPro(input: string): string {
         if (chords.length > 0) {
           let lyricLine = nextLine;
           let offset = 0;
+          let prevEnd = -1; // index just past the last inserted [chord]
 
           chords.forEach(({ chord, position }) => {
             const rawPos = position + offset;
-            const insertPos =
+            let insertPos =
               rawPos <= lyricLine.length
                 ? snapToWordStart(lyricLine, rawPos)
                 : lyricLine.length;
+            // Snapping back onto the previous chord would stack the two
+            // ("[C][G]Hallelujah"); keep this one where it was written.
+            // If the written spot is no better (the previous chord was
+            // snapped forward over spaces), step one character past it.
+            if (insertPos <= prevEnd && rawPos < lyricLine.length) {
+              insertPos = rawPos > prevEnd
+                ? rawPos
+                : Math.min(prevEnd + 1, lyricLine.length);
+            }
             lyricLine =
               lyricLine.slice(0, insertPos) +
               `[${chord}]` +
               lyricLine.slice(insertPos);
             offset += chord.length + 2;
+            prevEnd = insertPos + chord.length + 2;
           });
 
           output.push(lyricLine);
