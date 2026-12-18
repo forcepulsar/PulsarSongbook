@@ -65,7 +65,9 @@ export function formatTransposedChordPro(chordProContent: string, semitones: num
     if (result.unchanged) unchangedLabels.add(item.chords);
     return item.set({ chords: result.text, chordObj: null });
   });
-  const formatter = new HtmlDivFormatter();
+  // chordsheetjs normalizes chord names by default (Cmaj7 -> Cma7,
+  // Gsus4 -> Gsus, DmM7 -> Dm(ma7)). Show them exactly as written.
+  const formatter = new HtmlDivFormatter({ normalizeChords: false });
   return { html: formatter.format(song), unchangedLabels: [...unchangedLabels] };
 }
 
@@ -123,7 +125,8 @@ export function applyAllStyles(
       whiteSpace: 'pre',
       minHeight: '1em',
       fontSize: `${fontSize}px`,
-      padding: '0 0.1em'
+      // No side padding: it would show as a gap wherever a chord splits a word.
+      padding: '0'
     });
 
     if (element.textContent && element.textContent.includes('\\#')) {

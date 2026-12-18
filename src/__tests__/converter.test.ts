@@ -154,3 +154,86 @@ describe('regression: From The Start by Laufey', () => {
     expect(out).not.toMatch(/Em7\s+A7/); // raw chord line should not appear
   });
 });
+
+// ── "I Just Called To Say I Love You" regressions ────────────────────────────
+
+describe('chord lines the old pattern missed', () => {
+  it('recognizes DmM7 (minor-major seventh) as a chord', () => {
+    const input = song('[Verse]', 'DmM7          Dm', '  No first of spring');
+    const out = convertToChordPro(input);
+    expect(out).toContain('[DmM7]');
+    expect(out).not.toMatch(/^DmM7\s+Dm$/m);
+  });
+
+  it('recognizes a chord with a trailing * performance mark', () => {
+    const input = song('[Verse]', 'Gsus4 G    C     C*', 'In fact here');
+    const out = convertToChordPro(input);
+    expect(out).toContain('[C*]');
+    expect(out).not.toMatch(/^Gsus4 G/m);
+  });
+
+  it('keeps a lyric line starting with a chord-like word as lyrics', () => {
+    const input = song('[Verse]', 'A day in the life');
+    expect(convertToChordPro(input)).toContain('A day in the life');
+  });
+});
+
+describe('section headers with a trailing note', () => {
+  it('turns "[Chorus] (key change)" into a chorus section', () => {
+    const input = song('[Chorus] (key change)', 'I just called');
+    const out = convertToChordPro(input);
+    expect(out).toContain('{soc}');
+    expect(out).toContain('{c:Chorus (key change)}');
+    expect(out).not.toContain('[Chorus]');
+  });
+
+  it('leaves an inline-chord lyric line alone', () => {
+    const input = song('[Verse]', '[C]Hello there');
+    expect(convertToChordPro(input)).toContain('[C]Hello there');
+  });
+});
+
+describe('chord placement and chorus closing', () => {
+  it('does not stack two chords on one word; splits at the hyphen instead', () => {
+    // Dm sits over "spri-", DmM7 over "ing"
+    const input = song('[Verse]', '              Dm   DmM7', '  No first of spri-ing, no song');
+    expect(convertToChordPro(input)).toContain('of [Dm]spri-[DmM7]ing,');
+  });
+
+  it('keeps a mid-word chord in place rather than stacking it', () => {
+    const input = song('[Verse]', 'C  G', 'Hallelujah');
+    expect(convertToChordPro(input)).toContain('[C]Hal[G]lelujah');
+  });
+
+  it('closes a chorus before opening the next one', () => {
+    const input = song('[Chorus]', 'one', '', '[Chorus] (key change)', 'two');
+    const out = convertToChordPro(input);
+    expect(out).toMatch(/one\n+\{eoc\}\n+\{soc\}\n\{c:Chorus \(key change\)\}\ntwo/);
+    expect(out.match(/\{soc\}/g)).toHaveLength(2);
+    expect(out.match(/\{eoc\}/g)).toHaveLength(2);
+  });
+
+  it('treats a bar-line row as a chord line', () => {
+    const input = song('[Intro]', '| C | C Cmaj7/G | C | C*', '', '[Verse]', 'words');
+    expect(convertToChordPro(input)).toContain('[| C | C Cmaj7/G | C | C*]');
+  });
+
+  it('does not treat a line of only bars as chords', () => {
+    const input = song('[Verse]', '| | |', 'words');
+    expect(convertToChordPro(input)).toContain('| | |\nwords');
+  });
+});
+
+describe('review follow-ups', () => {
+  it('does not stack when an earlier chord snapped forward over spaces', () => {
+    const out = convertToChordPro(song('[Verse]', '  C  G', 'go    away'));
+    expect(out).not.toContain('[C][G]');
+    expect(out).toContain('[C]');
+    expect(out).toContain('[G]');
+  });
+
+  it('keeps a bar row above lyrics as its own label, bars intact', () => {
+    const out = convertToChordPro(song('[Verse]', '| C | G |', 'words here'));
+    expect(out).toContain('[| C | G |]\nwords here');
+  });
+});
